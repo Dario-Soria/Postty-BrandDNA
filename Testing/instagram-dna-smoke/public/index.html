@@ -1,0 +1,701 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Instagram + Brand DNA v2 Smoke UI</title>
+    <style>
+      body { font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif; margin: 24px; color: #101828; }
+      h1 { margin-top: 0; margin-bottom: 8px; }
+      h2 { margin: 10px 0; font-size: 16px; }
+      .hint { color: #425466; margin: 8px 0 16px; }
+      .row { display: grid; grid-template-columns: 200px 1fr; gap: 8px; margin-bottom: 8px; align-items: center; }
+      input, textarea, button { font: inherit; padding: 8px; }
+      textarea { min-height: 76px; }
+      .actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
+      .status { display: grid; gap: 8px; grid-template-columns: repeat(3, minmax(180px, 1fr)); margin: 16px 0; }
+      .card { border: 1px solid #d0d5dd; border-radius: 8px; padding: 10px; background: #fff; }
+      .k { color: #475467; font-size: 12px; text-transform: uppercase; letter-spacing: 0.02em; }
+      .v { font-weight: 600; margin-top: 4px; word-break: break-word; }
+      .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+      pre { background: #10151d; color: #d3e2ff; padding: 12px; border-radius: 8px; overflow: auto; min-height: 160px; max-height: 420px; margin: 0; }
+      .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+      .muted { color: #667085; }
+      .hidden { display: none; }
+    </style>
+  </head>
+  <body>
+    <h1>Instagram + Brand DNA v2 Smoke UI</h1>
+    <p class="hint">Disposable local tester with built-in Google sign-in, Instagram OAuth, and the Brand DNA v2 Gemini interpretation layer.</p>
+
+    <div class="card">
+      <h2>1) Google Sign-In (Firebase postty-580c9)</h2>
+      <div class="actions">
+        <button id="btnGoogleSignIn">Sign in with Google</button>
+        <button id="btnGoogleSignOut">Sign out</button>
+      </div>
+      <div class="row"><label>User</label><div id="authUser" class="mono muted">Not signed in</div></div>
+      <div class="row"><label>Token Expires At</label><div id="tokenExp" class="mono muted">-</div></div>
+      <div class="row"><label for="token">Firebase Bearer Token</label><textarea id="token" readonly placeholder="Auto-filled after Google sign-in"></textarea></div>
+    </div>
+
+    <div class="card" style="margin-top: 12px;">
+      <h2>2) Instagram DNA Flow</h2>
+      <div class="row"><label for="backendBase">Backend Base</label><input id="backendBase" value="http://localhost:8080" /></div>
+      <div class="row"><label for="workspaceId">Workspace ID</label><input id="workspaceId" placeholder="workspaceId" /></div>
+      <div class="row"><label for="redirectUrl">OAuth Redirect URL</label><input id="redirectUrl" /></div>
+      <div class="row"><label for="igUserId">IG User ID</label><input id="igUserId" placeholder="auto-filled after OAuth/sync" /></div>
+      <div class="row"><label for="jobId">Job ID</label><input id="jobId" placeholder="auto-filled after sync" /></div>
+
+      <div class="actions">
+        <button id="btnConnect">Connect Instagram</button>
+        <button id="btnSync">Start Sync</button>
+        <button id="btnJob">Get Job</button>
+        <button id="btnPoll">Auto Poll Job</button>
+        <button id="btnProfile">Get Profile</button>
+        <button id="btnBrandAnalyze">Analyze Brand v2</button>
+      </div>
+      <div class="muted">Note: For popup callback to work, configure Meta redirect URI to match the value above.</div>
+    </div>
+
+    <div class="status">
+      <div class="card"><div class="k">Auth</div><div id="authStatus" class="v">Not signed in</div></div>
+      <div class="card"><div class="k">Instagram Connection</div><div id="igStatus" class="v">Not connected</div></div>
+      <div class="card"><div class="k">Job</div><div id="jobStatus" class="v">Idle</div></div>
+      <div class="card"><div class="k">Brand v2</div><div id="brandStatus" class="v">Not analyzed</div></div>
+    </div>
+
+    <div class="actions">
+      <button id="btnClear">Clear Panels</button>
+    </div>
+
+    <div class="grid2">
+      <div class="card">
+        <h2>Connect Result</h2>
+        <pre id="connectResult"></pre>
+      </div>
+      <div class="card">
+        <h2>Job Progress</h2>
+        <pre id="jobResult"></pre>
+      </div>
+    </div>
+    <div class="card" style="margin-top: 12px;">
+      <h2>Brand DNA Result</h2>
+      <pre id="profileResult"></pre>
+    </div>
+    <div class="card" style="margin-top: 12px;">
+      <h2>Brand v2 Semantic Result</h2>
+      <pre id="brandResult"></pre>
+    </div>
+
+    <script type="module">
+      import { initializeApp } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-app.js";
+      import {
+        getAuth,
+        GoogleAuthProvider,
+        onAuthStateChanged,
+        signInWithPopup,
+        signOut
+      } from "https://www.gstatic.com/firebasejs/10.13.2/firebase-auth.js";
+
+      const $ = (id) => document.getElementById(id);
+      const Phase = {
+        SIGNED_OUT: "signedOut",
+        SIGNED_IN: "signedIn",
+        INSTAGRAM_CONNECTED: "instagramConnected",
+        JOB_QUEUED: "jobQueued",
+        JOB_SUCCEEDED: "jobSucceeded",
+      };
+
+      let pollTimer = null;
+      let auth = null;
+      let phase = Phase.SIGNED_OUT;
+      let latestProfileEnvelope = null;
+
+      function asNumberOr(defaultValue, ...values) {
+        for (const value of values) {
+          if (typeof value === "number" && Number.isFinite(value)) return value;
+        }
+        return defaultValue;
+      }
+
+      function mapBrightnessTendency(value) {
+        const normalized = String(value || "").trim().toLowerCase();
+        if (normalized === "bright" || normalized === "light") return "light";
+        if (normalized === "dark") return "dark";
+        return "balanced";
+      }
+
+      function mapSaturationTendency(value) {
+        const normalized = String(value || "").trim().toLowerCase();
+        if (normalized === "vivid" || normalized === "vibrant") return "vibrant";
+        if (normalized === "muted") return "muted";
+        return "balanced";
+      }
+
+      function asColor(value, fallback) {
+        const raw = typeof value === "string" ? value.trim() : "";
+        return raw || fallback;
+      }
+
+      function asStringList(value, maxLength = 30) {
+        if (!Array.isArray(value)) return [];
+        return value
+          .map((item) => (typeof item === "string" ? item.trim() : ""))
+          .filter(Boolean)
+          .slice(0, maxLength);
+      }
+
+      function buildBrandAnalyzeInput(workspaceId, profileEnvelope) {
+        const profileData = profileEnvelope?.data || {};
+        const dna = profileData?.dna || {};
+        const signals = profileData?.signals || {};
+        const palette = dna?.palette || {};
+        const mediaMix = dna?.mediaMix || {};
+        const ratios = mediaMix?.ratios || {};
+        const captionStrategy = dna?.captionStrategy || {};
+
+        const neutrals = asStringList(palette?.neutrals, 20);
+        const mediaTypes = asStringList(signals?.mediaTypes, 30);
+        const captionSamples = asStringList(signals?.captionSamples, 30);
+
+        const structural = {
+          palette: {
+            primary: asColor(palette?.primary, "#111111"),
+            secondary: asColor(palette?.secondary, "#333333"),
+            accent: asColor(palette?.accent, "#555555"),
+            neutrals,
+            brightnessTendency: mapBrightnessTendency(palette?.brightnessTendency),
+            saturationTendency: mapSaturationTendency(palette?.saturationTendency),
+          },
+          mediaMix: {
+            imageRatio: asNumberOr(0, ratios?.image),
+            videoRatio: asNumberOr(0, ratios?.reel) + asNumberOr(0, ratios?.carousel) + asNumberOr(0, ratios?.other),
+          },
+          captionStrategy: {
+            avgLength: asNumberOr(0, captionStrategy?.avgLength),
+            avgEmojiDensity: asNumberOr(0, captionStrategy?.avgEmojiDensity),
+            avgHashtagDensity: asNumberOr(0, captionStrategy?.avgHashtagDensity),
+          },
+        };
+
+        return {
+          workspaceId,
+          structural,
+          captionSamples,
+          mediaTypes,
+          sampleSize: asNumberOr(18, profileData?.sampleSize),
+        };
+      }
+
+      function setStatus(id, text) {
+        $(id).textContent = text;
+      }
+
+      function setPanel(id, data) {
+        $(id).textContent = JSON.stringify(data, null, 2);
+      }
+
+      function payload() {
+        return {
+          backendBase: $("backendBase").value.trim(),
+          workspaceId: $("workspaceId").value.trim(),
+          redirectUrl: $("redirectUrl").value.trim(),
+          igUserId: $("igUserId").value.trim(),
+          jobId: $("jobId").value.trim(),
+          token: $("token").value.trim(),
+        };
+      }
+
+      function setPhase(nextPhase) {
+        phase = nextPhase;
+        updateControls();
+      }
+
+      function updateControls() {
+        const p = payload();
+        const signedIn = Boolean(p.token);
+        const hasJobId = Boolean(p.jobId);
+        const hasIgUserId = Boolean(p.igUserId);
+
+        $("btnGoogleSignIn").disabled = !auth || signedIn;
+        $("btnGoogleSignOut").disabled = !auth || !signedIn;
+        // Allow Connect even without workspace so click can attempt auto-resolve
+        // and return explicit guidance instead of hard-disabling the flow.
+        $("btnConnect").disabled = !signedIn || !p.redirectUrl;
+        $("btnSync").disabled = !signedIn;
+        $("btnJob").disabled = !signedIn || !hasJobId;
+        $("btnPoll").disabled = !signedIn || !hasJobId;
+        $("btnProfile").disabled = !signedIn || !hasIgUserId;
+        $("btnBrandAnalyze").disabled = !signedIn || !p.workspaceId || !latestProfileEnvelope?.ok;
+
+        if (!signedIn) {
+          setStatus("authStatus", "Not signed in");
+        } else if (phase === Phase.JOB_SUCCEEDED) {
+          setStatus("authStatus", "Signed in (DNA ready)");
+        } else {
+          setStatus("authStatus", "Signed in");
+        }
+      }
+
+      function toIsoFromJwt(token) {
+        try {
+          const payloadPart = token.split(".")[1];
+          if (!payloadPart) return null;
+          const json = JSON.parse(atob(payloadPart.replace(/-/g, "+").replace(/_/g, "/")));
+          if (!json.exp) return null;
+          return new Date(Number(json.exp) * 1000).toISOString();
+        } catch {
+          return null;
+        }
+      }
+
+      function withBackendOnRedirect(redirectUrl, backendBase) {
+        const u = new URL(redirectUrl);
+        u.searchParams.set("backendBase", backendBase);
+        return u.toString();
+      }
+
+      function currentRedirectDefault() {
+        return `${window.location.origin}/oauth/callback`;
+      }
+
+      function guidance(panelId, step, message, missing = [], extra = {}) {
+        setPanel(panelId, {
+          step,
+          at: new Date().toISOString(),
+          ok: false,
+          error: message,
+          missing,
+          ...extra,
+        });
+      }
+
+      function requireFields(panelId, step, checks) {
+        const missing = checks.filter((check) => !check.ok).map((check) => check.label);
+        if (missing.length === 0) return true;
+        guidance(panelId, step, "Missing required inputs.", missing, {
+          hint: "Follow the flow: Sign in with Google -> Workspace -> Connect Instagram -> Sync -> Profile.",
+        });
+        return false;
+      }
+
+      function applyOauthResultPayload(oauthPayload) {
+        setPanel("connectResult", { step: "oauth-callback", at: new Date().toISOString(), ...oauthPayload });
+        if (oauthPayload?.ok && oauthPayload?.data?.workspaceId) {
+          $("workspaceId").value = oauthPayload.data.workspaceId;
+        }
+        if (oauthPayload?.ok && oauthPayload?.data?.igUserId) {
+          $("igUserId").value = oauthPayload.data.igUserId;
+          setStatus("igStatus", `Connected: ${oauthPayload.data.igUsername || oauthPayload.data.igUserId}`);
+          if (phase !== Phase.JOB_SUCCEEDED) setPhase(Phase.INSTAGRAM_CONNECTED);
+        } else if (oauthPayload?.ok && oauthPayload?.data?.igUsername) {
+          setStatus("igStatus", `Connected: ${oauthPayload.data.igUsername}`);
+          if (phase !== Phase.JOB_SUCCEEDED) setPhase(Phase.INSTAGRAM_CONNECTED);
+        } else if (oauthPayload?.ok) {
+          setStatus("igStatus", "Connected");
+          if (phase !== Phase.JOB_SUCCEEDED) setPhase(Phase.INSTAGRAM_CONNECTED);
+        } else {
+          setStatus("igStatus", "Connection failed");
+        }
+        updateControls();
+      }
+
+      async function callLocal(path, body) {
+        const res = await fetch(path, {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify(body),
+        });
+        const text = await res.text();
+        try {
+          return text ? JSON.parse(text) : {};
+        } catch {
+          return { ok: false, status: res.status, error: "Local proxy returned non-JSON response", raw: text };
+        }
+      }
+
+      async function resolveWorkspaceFromToken(token) {
+        const p = payload();
+        const res = await callLocal("/api/workspace-default", {
+          token,
+          backendBase: p.backendBase,
+          autoProvision: true,
+        });
+        const workspaceId = res?.data?.workspaceId;
+        if (res?.ok && typeof workspaceId === "string" && workspaceId.trim()) {
+          $("workspaceId").value = workspaceId.trim();
+          if (res?.data?.autoProvisioned) {
+            setPanel("connectResult", {
+              step: "workspace-autoprovision",
+              at: new Date().toISOString(),
+              ok: true,
+              data: {
+                workspaceId: workspaceId.trim(),
+                note: "Created a smoke workspace automatically for this signed-in user.",
+              },
+            });
+          }
+          updateControls();
+          return true;
+        }
+        if (res?.status === 404) {
+          // Endpoint may be unavailable in older backends; connect/sync can still continue
+          // and backend will resolve workspace from authenticated user.
+          return false;
+        }
+        const rawError = res?.data?.error || res?.error || "";
+        const guidanceText = /invalid_rapt|invalid_grant|FIREBASE_PRIVATE_KEY|Incomplete Firebase Admin credentials/i.test(
+          String(rawError)
+        )
+          ? "Backend Firebase Admin credentials are invalid/missing. Set a real FIREBASE_PRIVATE_KEY (service account) and restart backend."
+          : "Could not resolve or auto-provision workspaceId for this user. Ensure Firestore write access and valid Firebase Admin credentials.";
+        setPanel("connectResult", {
+          step: "workspace-resolve",
+          at: new Date().toISOString(),
+          ...res,
+          warning: guidanceText,
+        });
+        return false;
+      }
+
+      async function loadConfig() {
+        const response = await fetch("/api/config");
+        const parsed = await response.json();
+        const cfg = parsed?.config || {};
+        if (cfg.backendDefault && !$("backendBase").value.trim()) {
+          $("backendBase").value = cfg.backendDefault;
+        }
+        const hostname = window.location.hostname;
+        const isLocalHost = hostname === "localhost" || hostname === "127.0.0.1";
+        if (isLocalHost) {
+          if (cfg.redirectDefault && !$("redirectUrl").value.trim()) {
+            $("redirectUrl").value = cfg.redirectDefault;
+          }
+        } else if (!$("redirectUrl").value.trim()) {
+          // Phone/LAN access should callback to the same origin the page was loaded from.
+          $("redirectUrl").value = currentRedirectDefault();
+        }
+        updateControls();
+        return cfg;
+      }
+
+      async function setupFirebaseAuth() {
+        const cfg = await loadConfig();
+        const firebaseConfig = cfg.firebase || {};
+        if (!firebaseConfig.apiKey || !firebaseConfig.projectId || !firebaseConfig.appId) {
+          setStatus("authStatus", "Firebase config missing in .env");
+          updateControls();
+          return;
+        }
+        const app = initializeApp(firebaseConfig);
+        auth = getAuth(app);
+        updateControls();
+
+        onAuthStateChanged(auth, async (user) => {
+          if (!user) {
+            $("token").value = "";
+            $("authUser").textContent = "Not signed in";
+            $("tokenExp").textContent = "-";
+            $("igUserId").value = "";
+            $("jobId").value = "";
+            setStatus("igStatus", "Not connected");
+            setStatus("jobStatus", "Idle");
+            setStatus("brandStatus", "Not analyzed");
+            latestProfileEnvelope = null;
+            setPhase(Phase.SIGNED_OUT);
+            return;
+          }
+          const token = await user.getIdToken(true);
+          $("token").value = token;
+          $("authUser").textContent = `${user.email || user.uid} (${user.uid})`;
+          $("tokenExp").textContent = toIsoFromJwt(token) || "unknown";
+          if (phase === Phase.SIGNED_OUT) setPhase(Phase.SIGNED_IN);
+          if (!$("workspaceId").value.trim()) {
+            await resolveWorkspaceFromToken(token);
+          } else {
+            updateControls();
+          }
+        });
+      }
+
+      $("btnGoogleSignIn").onclick = async () => {
+        if (!auth) return;
+        try {
+          const provider = new GoogleAuthProvider();
+          await signInWithPopup(auth, provider);
+        } catch (error) {
+          guidance("connectResult", "google-signin", error?.message || String(error));
+        }
+      };
+
+      $("btnGoogleSignOut").onclick = async () => {
+        if (!auth) return;
+        await signOut(auth);
+      };
+
+      $("btnConnect").onclick = async () => {
+        let p = payload();
+        if (!requireFields("connectResult", "connect-start", [
+          { ok: Boolean(p.token), label: "token (sign in with Google)" },
+          { ok: Boolean(p.redirectUrl), label: "redirectUrl" },
+        ])) {
+          setStatus("igStatus", "Missing prerequisites");
+          return;
+        }
+        setStatus("igStatus", "Preparing OAuth...");
+
+        if (!p.workspaceId) {
+          const resolved = await resolveWorkspaceFromToken(p.token);
+          if (resolved) {
+            p = payload();
+          }
+        }
+
+        let redirectUrl;
+        try {
+          const raw = new URL(p.redirectUrl);
+          const pageHost = window.location.hostname;
+          const pageIsLocal = pageHost === "localhost" || pageHost === "127.0.0.1";
+          const redirectIsLocal = raw.hostname === "localhost" || raw.hostname === "127.0.0.1";
+          if (!pageIsLocal && redirectIsLocal) {
+            guidance(
+              "connectResult",
+              "connect-start",
+              "Redirect URL still points to localhost, which does not work from phone.",
+              ["redirectUrl"],
+              {
+                hint: `Use ${currentRedirectDefault()} and add it in Meta app redirect settings.`,
+              }
+            );
+            setStatus("igStatus", "Redirect URL invalid for phone");
+            return;
+          }
+          redirectUrl = withBackendOnRedirect(raw.toString(), p.backendBase);
+        } catch (error) {
+          guidance(
+            "connectResult",
+            "connect-start",
+            "Redirect URL must be a full http/https URL.",
+            ["redirectUrl"],
+            { detail: error?.message || String(error) }
+          );
+          setStatus("igStatus", "Redirect URL invalid");
+          return;
+        }
+
+        const preferSameTabOAuth = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
+        const popup = preferSameTabOAuth ? null : window.open("about:blank", "_blank", "width=560,height=720");
+        const res = await callLocal("/api/connect-start", { ...p, redirectUrl });
+        setPanel("connectResult", { step: "connect-start", at: new Date().toISOString(), ...res });
+        const authUrl = res?.data?.authUrl;
+        if (authUrl) {
+          setStatus("igStatus", "OAuth in progress...");
+          if (preferSameTabOAuth) {
+            window.location.assign(authUrl);
+            return;
+          }
+          if (popup && !popup.closed) {
+            popup.location.href = authUrl;
+          } else {
+            setPanel("connectResult", {
+              step: "connect-start",
+              at: new Date().toISOString(),
+              ...res,
+              warning: "Popup was blocked; continuing in current tab for mobile-safe OAuth flow.",
+            });
+            window.location.assign(authUrl);
+          }
+        } else if (popup && !popup.closed) {
+          popup.close();
+        }
+      };
+
+      $("btnSync").onclick = async () => {
+        const p = payload();
+        if (!requireFields("jobResult", "sync", [
+          { ok: Boolean(p.token), label: "token (sign in with Google)" },
+        ])) {
+          setStatus("jobStatus", "Missing prerequisites");
+          return;
+        }
+        if (!p.igUserId) {
+          setPanel("jobResult", {
+            step: "sync",
+            at: new Date().toISOString(),
+            warning: "igUserId is empty; backend will use the latest connection for this workspace.",
+          });
+        }
+
+        const res = await callLocal("/api/sync", p);
+        setPanel("jobResult", { step: "sync", at: new Date().toISOString(), ...res });
+        if (res?.data?.workspaceId && !$("workspaceId").value.trim()) {
+          $("workspaceId").value = res.data.workspaceId;
+        }
+        const jobId = res?.data?.jobId;
+        if (jobId) {
+          $("jobId").value = jobId;
+          setStatus("jobStatus", "Queued");
+          setPhase(Phase.JOB_QUEUED);
+          startPolling();
+        } else {
+          updateControls();
+        }
+      };
+
+      $("btnJob").onclick = async () => {
+        const p = payload();
+        if (!requireFields("jobResult", "job", [
+          { ok: Boolean(p.token), label: "token (sign in with Google)" },
+          { ok: Boolean(p.jobId), label: "jobId" },
+        ])) {
+          setStatus("jobStatus", "Missing prerequisites");
+          return;
+        }
+
+        const res = await callLocal("/api/job", p);
+        setPanel("jobResult", { step: "job", at: new Date().toISOString(), ...res });
+        const status = res?.data?.status;
+        if (status) setStatus("jobStatus", status);
+        if (res?.data?.igUserId && !$("igUserId").value.trim()) {
+          $("igUserId").value = res.data.igUserId;
+        }
+        if (status === "succeeded") setPhase(Phase.JOB_SUCCEEDED);
+        updateControls();
+      };
+
+      function startPolling() {
+        if (pollTimer) clearInterval(pollTimer);
+        pollTimer = setInterval(async () => {
+          const p = payload();
+          const res = await callLocal("/api/job", p);
+          setPanel("jobResult", { step: "job-poll", at: new Date().toISOString(), ...res });
+          const status = res?.data?.status;
+          if (status) setStatus("jobStatus", status);
+          if (res?.data?.igUserId && !$("igUserId").value.trim()) {
+            $("igUserId").value = res.data.igUserId;
+          }
+          if (status === "succeeded" || status === "failed") {
+            clearInterval(pollTimer);
+            pollTimer = null;
+            if (status === "succeeded") {
+              setPhase(Phase.JOB_SUCCEEDED);
+              await $("btnProfile").onclick();
+            } else {
+              updateControls();
+            }
+          }
+        }, 2500);
+      }
+
+      $("btnPoll").onclick = () => {
+        const p = payload();
+        if (!requireFields("jobResult", "job-poll", [
+          { ok: Boolean(p.token), label: "token (sign in with Google)" },
+          { ok: Boolean(p.jobId), label: "jobId" },
+        ])) {
+          setStatus("jobStatus", "Missing prerequisites");
+          return;
+        }
+
+        if (pollTimer) {
+          clearInterval(pollTimer);
+          pollTimer = null;
+          setStatus("jobStatus", "Polling stopped");
+          return;
+        }
+        setStatus("jobStatus", "Polling...");
+        startPolling();
+      };
+
+      $("btnProfile").onclick = async () => {
+        const p = payload();
+        if (!requireFields("profileResult", "profile", [
+          { ok: Boolean(p.token), label: "token (sign in with Google)" },
+          { ok: Boolean(p.igUserId), label: "igUserId (from connect callback or job result)" },
+        ])) {
+          return;
+        }
+
+        const res = await callLocal("/api/profile", p);
+        latestProfileEnvelope = res;
+        setPanel("profileResult", { step: "profile", at: new Date().toISOString(), ...res });
+        if (res?.ok) {
+          setStatus("brandStatus", "Profile ready");
+        }
+        updateControls();
+      };
+
+      $("btnBrandAnalyze").onclick = async () => {
+        const p = payload();
+        if (!requireFields("brandResult", "brand-analyze", [
+          { ok: Boolean(p.token), label: "token (sign in with Google)" },
+          { ok: Boolean(p.workspaceId), label: "workspaceId" },
+        ])) {
+          setStatus("brandStatus", "Missing prerequisites");
+          return;
+        }
+        if (!latestProfileEnvelope?.ok) {
+          guidance(
+            "brandResult",
+            "brand-analyze",
+            "Instagram profile is required before Brand v2 analysis.",
+            ["profile (click Get Profile first)"]
+          );
+          setStatus("brandStatus", "Missing profile");
+          return;
+        }
+
+        const analyzeInput = buildBrandAnalyzeInput(p.workspaceId, latestProfileEnvelope);
+        setStatus("brandStatus", "Analyzing...");
+        const res = await callLocal("/api/brand-analyze", {
+          ...p,
+          ...analyzeInput,
+        });
+        setPanel("brandResult", { step: "brand-analyze", at: new Date().toISOString(), input: analyzeInput, ...res });
+        if (res?.ok) {
+          setStatus("brandStatus", `Analyzed v${res?.data?.currentVersion || "?"}`);
+        } else {
+          setStatus("brandStatus", "Analysis failed");
+        }
+        updateControls();
+      };
+
+      $("btnClear").onclick = () => {
+        setPanel("connectResult", {});
+        setPanel("jobResult", {});
+        setPanel("profileResult", {});
+        setPanel("brandResult", {});
+      };
+
+      ["backendBase", "workspaceId", "redirectUrl", "igUserId", "jobId"].forEach((id) => {
+        $(id).addEventListener("input", updateControls);
+      });
+
+      window.addEventListener("message", (event) => {
+        if (!event?.data || event.data.type !== "instagram_oauth_result") return;
+        const oauthPayload = event.data.payload || {};
+        applyOauthResultPayload(oauthPayload);
+      });
+
+      setPanel("connectResult", {});
+      setPanel("jobResult", {});
+      setPanel("profileResult", {});
+      setPanel("brandResult", {});
+      updateControls();
+      try {
+        const raw = localStorage.getItem("instagram_oauth_result");
+        if (raw) {
+          localStorage.removeItem("instagram_oauth_result");
+          const parsed = JSON.parse(raw);
+          applyOauthResultPayload(parsed);
+        }
+      } catch {
+        // Non-critical; normal flow continues.
+      }
+      setupFirebaseAuth().catch((error) => {
+        guidance("connectResult", "setup", error?.message || String(error));
+      });
+    </script>
+  </body>
+</html>

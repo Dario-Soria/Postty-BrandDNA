@@ -1,0 +1,9 @@
+{
+  "name": "instagram-dna-smoke",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Disposable local tester for Instagram DNA endpoints",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
