@@ -68,11 +68,16 @@ export async function extractDeterministicColors(params: {
   signals: BrandCollectedSignals;
   uploadedLogoUrls: string[];
 }): Promise<string[]> {
-  const colorsFromCssVariables = params.signals.cssVariables
+  const colorsFromCssVariables = (params.signals.cssVars || [])
     .map((entry) => normalizeColor(entry.value))
     .filter((value): value is string => !!value);
 
-  const colorsFromStyles = params.signals.styleColors
+  const colorsFromStyles = (params.signals.styleSamples || [])
+    .flatMap((sample) => [sample.color, sample.backgroundColor, sample.borderColor])
+    .map((value) => normalizeColor(value))
+    .filter((value): value is string => !!value);
+
+  const colorsFromStylesheets = (params.signals.stylesheetColorHints || [])
     .map((value) => normalizeColor(value))
     .filter((value): value is string => !!value);
 
@@ -82,5 +87,8 @@ export async function extractDeterministicColors(params: {
     colorsFromLogos.push(...palette);
   }
 
-  return dedupe([...colorsFromCssVariables, ...colorsFromStyles, ...colorsFromLogos]).slice(0, 8);
+  return dedupe([...colorsFromCssVariables, ...colorsFromStylesheets, ...colorsFromStyles, ...colorsFromLogos]).slice(
+    0,
+    12
+  );
 }

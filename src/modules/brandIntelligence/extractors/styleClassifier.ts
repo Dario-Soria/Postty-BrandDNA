@@ -9,7 +9,8 @@ const DEFAULT_STYLE: ClassifiedStyle = {
 };
 
 function getGeminiModelName(): string {
-  return (process.env.POSTTY_GEMINI_MODEL || 'gemini-1.5-flash').trim();
+  // Use a text model for classification (keep POSTTY_GEMINI_MODEL for image generation).
+  return (process.env.GEMINI_TEXT_MODEL || 'gemini-1.5-pro').trim();
 }
 
 function safeJsonParse(raw: string): any | null {
@@ -38,8 +39,8 @@ export async function classifyStyleStructured(params: {
     sourceValue: params.collected.sourceValue,
     title: params.collected.title,
     description: params.collected.description,
-    colors: params.extracted.colors.slice(0, 8),
-    fonts: params.extracted.fonts.slice(0, 6),
+    colors: params.extracted.palette.hex.slice(0, 8),
+    fonts: params.extracted.fonts.families.slice(0, 6),
     hasLogo: params.extracted.logos.length > 0,
   };
 

@@ -11,5 +11,5 @@
     "rootDir": "src",
     "types": ["node"]
   },
-  "include": ["src/**/*.ts"]
+  "include": ["src/**/*.ts", "src/modules/brandIntelligence/types.old", "src/modules/brandIntelligence/collectors/websiteCollector.old", "src/modules/brandIntelligence/brandJobProcessor.old", "src/modules/brandIntelligence/extractors/styleClassifier.old"]
 }

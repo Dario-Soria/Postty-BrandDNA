@@ -122,7 +122,27 @@ export default async function brandIntelligenceRoutes(fastify: FastifyInstance):
         if (!profile) {
           return reply.status(404).send({ error: 'Profile not found' });
         }
-        return reply.send(profile);
+        const profileJson =
+          profile.profile_json && typeof profile.profile_json === 'object'
+            ? (profile.profile_json as Record<string, unknown>)
+            : {};
+        const meta =
+          profileJson.meta && typeof profileJson.meta === 'object'
+            ? (profileJson.meta as Record<string, unknown>)
+            : {};
+        const normalizedMeta = {
+          finalUrl: typeof meta.finalUrl === 'string' ? meta.finalUrl : '',
+          elapsedMs: typeof meta.elapsedMs === 'number' ? meta.elapsedMs : 0,
+          fetchMode: meta.fetchMode === 'http_fallback' ? 'http_fallback' : 'playwright',
+          errors: Array.isArray(meta.errors) ? meta.errors : [],
+        };
+        return reply.send({
+          ...profile,
+          profile_json: {
+            ...profileJson,
+            meta: normalizedMeta,
+          },
+        });
       } catch (error) {
         const message = error instanceof Error ? error.message : 'Failed to load profile';
         const status = /workspace|Authorization|token|membership/i.test(message) ? 403 : 500;

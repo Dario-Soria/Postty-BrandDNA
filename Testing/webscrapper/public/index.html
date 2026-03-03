@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Webscrapper Test</title>
+    <style>
+      body {
+        font-family: ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+        margin: 24px;
+        color: #101828;
+      }
+      h1 {
+        margin-top: 0;
+      }
+      .row {
+        display: grid;
+        grid-template-columns: 120px 1fr;
+        gap: 8px;
+        margin-bottom: 10px;
+        align-items: center;
+      }
+      input, button, textarea {
+        font: inherit;
+        padding: 8px;
+      }
+      textarea {
+        width: 100%;
+        min-height: 320px;
+        resize: vertical;
+      }
+      .actions {
+        display: flex;
+        gap: 8px;
+        margin: 10px 0 14px;
+      }
+      .muted {
+        color: #667085;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Webscrapper Test UI</h1>
+    <p class="muted">Enter a URL or use <code>?url=https://example.com</code> in the page URL.</p>
+
+    <div class="row">
+      <label for="urlInput">Website URL</label>
+      <input id="urlInput" placeholder="https://example.com" />
+    </div>
+
+    <div class="actions">
+      <button id="scrapeBtn">Scrape</button>
+      <button id="clearBtn">Clear</button>
+    </div>
+
+    <textarea id="output" readonly placeholder="Scraper output will appear here"></textarea>
+
+    <script>
+      const urlInput = document.getElementById('urlInput');
+      const output = document.getElementById('output');
+      const scrapeBtn = document.getElementById('scrapeBtn');
+      const clearBtn = document.getElementById('clearBtn');
+
+      function setOutput(value) {
+        output.value = typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+      }
+
+      async function scrapeNow() {
+        const value = urlInput.value.trim();
+        if (!value) {
+          setOutput({ ok: false, error: 'Please enter a URL.' });
+          return;
+        }
+
+        setOutput({ ok: true, status: 'Scraping...' });
+        try {
+          const response = await fetch(`/api/scrape?url=${encodeURIComponent(value)}`);
+          const data = await response.json();
+          setOutput(data);
+        } catch (error) {
+          setOutput({
+            ok: false,
+            error: error instanceof Error ? error.message : String(error),
+          });
+        }
+      }
+
+      scrapeBtn.addEventListener('click', scrapeNow);
+      clearBtn.addEventListener('click', () => setOutput(''));
+      urlInput.addEventListener('keydown', (event) => {
+        if (event.key === 'Enter') scrapeNow();
+      });
+
+      const queryUrl = new URL(window.location.href).searchParams.get('url');
+      if (queryUrl) {
+        urlInput.value = queryUrl;
+        scrapeNow();
+      }
+    </script>
+  </body>
+</html>

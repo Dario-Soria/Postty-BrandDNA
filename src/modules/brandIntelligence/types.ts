@@ -1,6 +1,28 @@
+export type PlatformEngine = 'shopify' | 'tiendanube' | 'pretienda' | 'custom';
+
+export type CollectedStyleSample = {
+  selector: string;
+  color: string;
+  backgroundColor: string;
+  borderColor: string;
+  borderRadius: string;
+  boxShadow: string;
+  fontFamily: string;
+  fontWeight: string;
+  padding: string;
+  margin: string;
+};
+
 export type CollectedAssetCandidate = {
+  kind: 'header' | 'favicon' | 'ogimage' | 'svg';
   url: string;
-  kind: 'favicon' | 'og_image' | 'logo_hint' | 'header_asset';
+  alt: string;
+  width: number | null;
+  height: number | null;
+  bboxWidth: number | null;
+  bboxHeight: number | null;
+  signature: string;
+  source: string;
 };
 
 export type BrandCollectedSignals = {
@@ -9,26 +31,74 @@ export type BrandCollectedSignals = {
   finalUrl: string;
   title: string;
   description: string;
+  h1: string;
+  heroText: string;
+  navTextSample: string;
+  topTextSample: string;
+  siteName: string;
+  generator: string;
+  ogImage: string;
+  iconLinks: string[];
+  assetHosts: string[];
+  platformHints: string[];
+  domSignatures: string[];
   logoCandidates: CollectedAssetCandidate[];
-  cssVariables: Array<{ name: string; value: string }>;
-  styleColors: string[];
-  fontSamples: Array<{ selector: string; family: string }>;
+  cssVars: Array<{ name: string; value: string }>;
+  styleSamples: CollectedStyleSample[];
+  stylesheetColorHints: string[];
+  fontFaceHints: string[];
+  fontLinks: string[];
 };
 
-export type ExtractedLogo = {
+export type BrandPlatform = {
+  engine: PlatformEngine;
+  confidence: number;
+  hints: string[];
+};
+
+export type BrandIdentity = {
+  brandName: string;
+  tagline: string;
+  domain: string;
+};
+
+export type BrandLogo = {
+  url: string;
+  kind: 'header' | 'favicon' | 'ogimage' | 'svg';
+  score: number;
   sourceUrl: string;
-  s3Url: string;
-  s3Bucket: string;
-  s3Key: string;
-  contentType: string;
-  width: number | null;
-  height: number | null;
 };
 
-export type ExtractedBrandSignals = {
-  logos: ExtractedLogo[];
-  colors: string[];
-  fonts: string[];
+export type BrandFonts = {
+  families: string[];
+  primary: string;
+  secondary: string;
+  weights: string[];
+};
+
+export type BrandPalette = {
+  hex: string[];
+  primary: string;
+  secondary: string;
+  accent: string;
+  neutrals: string[];
+  sources: string[];
+};
+
+export type BrandUiSignals = {
+  buttonStyle: string;
+  borderRadiusHint: string;
+  spacingHint: string;
+  shadowHint: string;
+  densityScore: number;
+};
+
+export type BrandTextSamples = {
+  title: string;
+  description: string;
+  h1: string;
+  heroText: string;
+  navTextSample: string;
 };
 
 export type ClassifiedStyle = {
@@ -36,4 +106,23 @@ export type ClassifiedStyle = {
   ctaStyle: string;
   layoutTendency: string;
   notes: string;
+};
+
+export type BrandSemanticProfile = {
+  vertical: string;
+  archetype: string;
+  brandVoice: string;
+  keywords: string[];
+  confidence: number;
+};
+
+export type ExtractedBrandSignals = {
+  logos: BrandLogo[];
+  primaryLogoUrl: string;
+  fonts: BrandFonts;
+  palette: BrandPalette;
+  platform: BrandPlatform;
+  identity: BrandIdentity;
+  uiSignals: BrandUiSignals;
+  textSamples: BrandTextSamples;
 };

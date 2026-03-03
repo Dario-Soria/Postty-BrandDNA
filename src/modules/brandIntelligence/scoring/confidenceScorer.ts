@@ -7,8 +7,8 @@ export function scoreBrandProfileConfidence(params: {
   let score = 0;
 
   if (params.extracted.logos.length > 0) score += 0.35;
-  if (params.extracted.colors.length >= 3) score += 0.25;
-  if (params.extracted.fonts.length >= 1) score += 0.2;
+  if (params.extracted.palette.hex.length >= 3) score += 0.25;
+  if (params.extracted.fonts.families.length >= 1) score += 0.2;
   if (params.collected.title.trim().length > 0) score += 0.1;
   if (params.collected.description.trim().length > 0) score += 0.1;
 

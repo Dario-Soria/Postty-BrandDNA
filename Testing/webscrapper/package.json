@@ -1,0 +1,9 @@
+{
+  "name": "webscrapper-test-ui",
+  "private": true,
+  "version": "0.0.1",
+  "description": "Local test UI for website scraping",
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}
